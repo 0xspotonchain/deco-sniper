@@ -4,7 +4,7 @@
 //
 // One round = buy a fixed base amount of DECO, then sell back exactly the
 // DECO received. Round sizes mirror 0xzunid's: Arc 0.1 USDC (ERC-20 view,
-// 6 decimals), Robinhood 0.0001 ETH, LitVM 0.0001 zkLTC, Velana 0.0001 VELA.
+// 6 decimals), Robinhood 0.0001 ETH, LitVM 0.0001 zkLTC, Velana 0.0001 VELA | DogeOS 0.1 DOGE.
 //
 // SAFETY / DESIGN DECISIONS:
 // - DRY-RUN IS THE DEFAULT. Without --live the script prints the plan,
@@ -67,7 +67,14 @@ const VELANA_CHAIN = {
   explorer: 'https://velanachain.com/explorer',
   gasToken: { symbol: 'VELA', decimals: 18, note: 'test VELA' },
 };
-const VOLUME_CHAINS = { ...CHAINS, velana: VELANA_CHAIN };
+const DOGEOS_CHAIN = {
+  name: 'DogeOS Chikyu Testnet',
+  chainId: 6281971,
+  rpc: 'https://rpc.testnet.dogeos.com',
+  explorer: 'https://blockscout.testnet.dogeos.com',
+  gasToken: { symbol: 'DOGE', decimals: 18, note: 'test DOGE' },
+};
+const VOLUME_CHAINS = { ...CHAINS, velana: VELANA_CHAIN, dogeos: DOGEOS_CHAIN };
 
 const AMM_ADDRESSES_PATH = path.join(__dirname, 'amm-addresses.json');
 const DEFAULT_LOG_DIR = path.join(process.env.HOME, 'workspace', 'sniper', 'volume-logs');
@@ -148,17 +155,29 @@ const VOLUME = {
     legacyGasPriceFallback: 7n, // wei — Velana's gas price if feeData has none
     paceMs: 2000, // Velana RPC: 240 req/min per IP; ~16 req/round + 2s pace keeps the run well under it
   },
+  dogeos: {
+    deco: DECO, // same address as Arc/Robinhood/LitVM (nonce 0 deploy 2026-12-13)
+    baseIsNative: true,
+    baseToken: null,
+    baseDecimals: 18,
+    baseSymbol: 'DOGE',
+    roundSize: ethers.parseUnits('0.1', 18), // 0.1 test DOGE
+    defaultMaxGas: ethers.parseUnits('1', 18), // 1 test DOGE (gas ~0.016 gwei)
+    legacyTx: true,
+    legacyGasPriceFallback: 20000000n, // wei fallback; live ~15.7M wei 2026-12-13
+    paceMs: 0,
+  },
 };
 
 const USAGE = `
-Usage: node volume.js --chain <arc|robinhood|litvm|velana> --rounds <N> [options]
+Usage: node volume.js --chain <arc|robinhood|litvm|velana|dogeos> --rounds <N> [options]
 
 Volume-mode sniper: repeated buy-then-sell-back rounds against deco's own
-SimpleAMM pool. Testnet ONLY (chainIds 5042002, 46630, 4441, 484148), burner
+SimpleAMM pool. Testnet ONLY (chainIds 5042002, 46630, 4441, 484148, 6281971), burner
 wallet only. One round = buy a fixed base amount, sell back exactly the DECO
 received.
 
-  --chain <name>        arc | robinhood | litvm | velana (required)
+  --chain <name>        arc | robinhood | litvm | velana | dogeos (required)
   --rounds <N>          Number of rounds, 1-${MAX_ROUNDS} (required)
   --live                Execute for real (default is dry-run: plan + read-only
                         checks only, nothing sent, keystore untouched)
@@ -167,15 +186,15 @@ received.
                         implemented — the script refuses rather than guessing)
   --max-gas <x>         Max total native gas spend for the run, in native
                         units (default: Arc 10 USDC, Robinhood 0.005 ETH,
-                        LitVM 0.02 zkLTC, Velana 0.02 VELA)
+                        LitVM 0.02 zkLTC, Velana 0.02 VELA, DogeOS 1 DOGE)
   --log-dir <dir>       Log directory (default ~/workspace/sniper/volume-logs/)
   --amm-file <path>     AMM addresses JSON (default sniper/amm-addresses.json;
-                        Velana uses sniper/amm-addresses-velana.json)
+                        Velana/DogeOS use sniper/amm-addresses-<chain>.json)
   --self-test           No RPC, no keystore: exercises round math, JSONL
                         logging and summary generation in a temp dir
   --help                Show this message
 
-Round sizes: Arc 0.1 USDC (ERC-20 view) | Robinhood 0.0001 ETH | LitVM 0.0001 zkLTC | Velana 0.0001 VELA.
+Round sizes: Arc 0.1 USDC (ERC-20 view) | Robinhood 0.0001 ETH | LitVM 0.0001 zkLTC | Velana 0.0001 VELA | DogeOS 0.1 DOGE.
 Slippage 5% both legs. Approvals: MaxUint256 (once per token per AMM).
 Logs: <log-dir>/<YYYY-MM-DD>-<chain>.jsonl + summary JSON next to it.
 `;
