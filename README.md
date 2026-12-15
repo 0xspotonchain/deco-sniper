@@ -183,4 +183,4 @@ Pools, name service and volume mode are modeled on our friend [0xzunid](https://
 
 ## Built with
 
-Built with [Muse](https://muse.ai) — deco's AI agent.
+Built with [Muse](https://muse.ai) — deco's AI agent. · [Muse](https://muse.ai) invite code 3TPA8I (enter in Muse Settings > Redeem referral code)
