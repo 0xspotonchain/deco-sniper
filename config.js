@@ -9,7 +9,7 @@ const { ethers } = require('ethers');
 // 484148 = Velana Testnet, 6281971 = DogeOS Chikyu Testnet (volume sniper only — neither is in CHAINS
 // below because sniper.js/dryrun.js assume every CHAINS entry has a v2/v4
 // dex config; volume.js carries its own Velana chain entry).
-const ALLOWED_CHAIN_IDS = [5042002, 46630, 4441, 484148, 6281971];
+const ALLOWED_CHAIN_IDS = [5042002, 46630, 4441, 484148, 6281971, 11155111, 84532, 560048, 80002, 421614, 11155420, 91342]; // +Sepolia/BaseSep/Hoodi/Amoy 2026-12-13, +GIWA Sepolia 2026-12-15
 
 const BURNER = '0xF1d949ed9B0b62508203AB0B91Bf01E73309Ad31';
 const DECO = '0x5f1dF574015C9D044b4C9Ef658cD55aFcC13D783';

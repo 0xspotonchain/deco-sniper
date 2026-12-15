@@ -74,7 +74,17 @@ const DOGEOS_CHAIN = {
   explorer: 'https://blockscout.testnet.dogeos.com',
   gasToken: { symbol: 'DOGE', decimals: 18, note: 'test DOGE' },
 };
-const VOLUME_CHAINS = { ...CHAINS, velana: VELANA_CHAIN, dogeos: DOGEOS_CHAIN };
+
+const NEW_CHAINS = {
+  sepolia:{name:'Ethereum Sepolia',chainId:11155111,rpc:'https://ethereum-sepolia-rpc.publicnode.com',explorer:'https://eth-sepolia.blockscout.com',gasToken:{symbol:'ETH',decimals:18}},
+  'base-sepolia':{name:'Base Sepolia',chainId:84532,rpc:'https://sepolia.base.org',explorer:'https://sepolia.basescan.org',gasToken:{symbol:'ETH',decimals:18}},
+  hoodi:{name:'Ethereum Hoodi',chainId:560048,rpc:'https://rpc.hoodi.ethpandaops.io',explorer:'https://hoodi.etherscan.io',gasToken:{symbol:'ETH',decimals:18}},
+  amoy:{name:'Polygon Amoy',chainId:80002,rpc:'https://polygon-amoy-bor-rpc.publicnode.com',explorer:'https://amoy.polygonscan.com',gasToken:{symbol:'POL',decimals:18}},
+  'arb-sepolia':{name:'Arbitrum Sepolia',chainId:421614,rpc:'https://sepolia-rollup.arbitrum.io/rpc',explorer:'https://sepolia.arbiscan.io',gasToken:{symbol:'ETH',decimals:18}},
+  'op-sepolia':{name:'OP Sepolia',chainId:11155420,rpc:'https://sepolia.optimism.io',explorer:'https://sepolia-optimism.etherscan.io',gasToken:{symbol:'ETH',decimals:18}},
+  giwa:{name:'GIWA Sepolia',chainId:91342,rpc:'https://sepolia-rpc.giwa.io',explorer:'https://sepolia-explorer.giwa.io',gasToken:{symbol:'ETH',decimals:18}},
+};
+const VOLUME_CHAINS = { ...CHAINS, velana: VELANA_CHAIN, dogeos: DOGEOS_CHAIN, ...NEW_CHAINS };
 
 const AMM_ADDRESSES_PATH = path.join(__dirname, 'amm-addresses.json');
 const DEFAULT_LOG_DIR = path.join(process.env.HOME, 'workspace', 'sniper', 'volume-logs');
@@ -167,6 +177,13 @@ const VOLUME = {
     legacyGasPriceFallback: 20000000n, // wei fallback; live ~15.7M wei 2026-12-13
     paceMs: 0,
   },
+  sepolia:{deco:'0xDf8A3BaAFffc5de3938bff1158584E841531BcbF',baseIsNative:true,baseToken:null,baseDecimals:18,baseSymbol:'ETH',roundSize:ethers.parseUnits('0.00001',18),defaultMaxGas:ethers.parseUnits('0.01',18),paceMs:0},
+  'base-sepolia':{deco:DECO,baseIsNative:true,baseToken:null,baseDecimals:18,baseSymbol:'ETH',roundSize:ethers.parseUnits('0.000001',18),defaultMaxGas:ethers.parseUnits('0.002',18),paceMs:0},
+  hoodi:{deco:DECO,baseIsNative:true,baseToken:null,baseDecimals:18,baseSymbol:'ETH',roundSize:ethers.parseUnits('0.00001',18),defaultMaxGas:ethers.parseUnits('0.05',18),paceMs:0},
+  amoy:{deco:DECO,baseIsNative:true,baseToken:null,baseDecimals:18,baseSymbol:'POL',roundSize:ethers.parseUnits('0.0001',18),defaultMaxGas:ethers.parseUnits('0.05',18),paceMs:0},
+  'arb-sepolia':{deco:DECO,baseIsNative:true,baseToken:null,baseDecimals:18,baseSymbol:'ETH',roundSize:ethers.parseUnits('0.00001',18),defaultMaxGas:ethers.parseUnits('0.002',18),paceMs:0},
+  'op-sepolia':{deco:DECO,baseIsNative:true,baseToken:null,baseDecimals:18,baseSymbol:'ETH',roundSize:ethers.parseUnits('0.00001',18),defaultMaxGas:ethers.parseUnits('0.002',18),paceMs:3000},
+  giwa:{deco:DECO,baseIsNative:true,baseToken:null,baseDecimals:18,baseSymbol:'ETH',roundSize:ethers.parseUnits('0.000001',18),defaultMaxGas:ethers.parseUnits('0.0009985',18),paceMs:3000},
 };
 
 const USAGE = `
@@ -858,9 +875,14 @@ class VolumeRunner {
       // the DECO stays in the wallet for the end-of-run cleanup.
       let decoReceived;
       try {
-        const decoAfter = await retryAsync(
-          () => this.deco.balanceOf(BURNER), `round ${round} DECO balance (post-buy)`);
-        decoReceived = decoAfter - decoBefore;
+        decoReceived = 0n;
+        for (let k = 0; k < 15 && decoReceived <= 0n; k++) {
+          const decoAfter = await retryAsync(
+            () => this.deco.balanceOf(BURNER), `round ${round} DECO balance (post-buy)`);
+          decoReceived = decoAfter - decoBefore;
+          if (decoReceived <= 0n) await sleep(2000); // OP Sepolia RPC balance lag
+        }
+        if (decoReceived < 0n) decoReceived = 0n;
       } catch (e) {
         this.logger.log(txEntry({
           chainKey: this.chainKey, round, side: 'buy', receipt: buyReceipt, sent: sentBuy,
@@ -967,7 +989,16 @@ class VolumeRunner {
         log('Cleanup skipped: no DECO baseline recorded — never selling blind.');
         return;
       }
-      const current = await retryAsync(() => this.deco.balanceOf(BURNER), 'cleanup DECO balance');
+      // Stale-read guard (GIWA/OP RPC lag): a pre-sell balance read here
+      // looks like leftover DECO and cleanup would sell the baseline supply.
+      // Require 3 consecutive identical reads (2s apart) before trusting it.
+      let current = await retryAsync(() => this.deco.balanceOf(BURNER), 'cleanup DECO balance');
+      for (let stable = 0; stable < 2;) {
+        await sleep(2000);
+        const again = await retryAsync(() => this.deco.balanceOf(BURNER), 'cleanup DECO balance (confirm)');
+        if (again === current) stable++; else { current = again; stable = 0; }
+        if (current - this.decoBaseline <= 0n) break;
+      }
       let leftover = current - this.decoBaseline;
       if (leftover <= 0n) {
         log(`Cleanup: no leftover DECO (balance ${fmt(current)}, baseline ${fmt(this.decoBaseline)}) — nothing to sell.`);
